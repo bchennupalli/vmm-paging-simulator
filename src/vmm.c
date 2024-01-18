@@ -22,3 +22,23 @@ void vmm_destroy(VMM* vmm) {
     free(vmm->frame_owner);
     free(vmm);
 }
+
+static int pick_free_frame(VMM* vmm) {
+    for (int frame = 0; frame < vmm->num_frames; ++frame) {
+        if (vmm->frame_owner[frame] == -1) return frame;
+    }
+    return -1;
+}
+
+int vmm_access(VMM* vmm, int virtual_page) {
+    PageTableEntry* pte = &vmm->page_table[virtual_page];
+    if (pte->valid) return pte->frame;
+
+    int frame = pick_free_frame(vmm);
+    if (frame == -1) return -1;
+
+    vmm->frame_owner[frame] = virtual_page;
+    pte->valid = true;
+    pte->frame = frame;
+    return frame;
+}

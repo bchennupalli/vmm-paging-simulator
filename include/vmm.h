@@ -27,5 +27,6 @@ typedef struct {
 
 VMM* vmm_create(int num_virtual_pages, int num_frames, int tlb_size, ReplacementPolicy policy);
 void vmm_destroy(VMM* vmm);
+int vmm_access(VMM* vmm, int virtual_page);
 
 #endif
