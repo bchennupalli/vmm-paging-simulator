@@ -23,10 +23,18 @@ typedef struct {
     int num_frames;
     ReplacementPolicy policy;
     long logical_clock;
+    long total_accesses;
+    long page_faults;
+    long tlb_hits;
+    long tlb_misses;
+    long evictions;
 } VMM;
 
 VMM* vmm_create(int num_virtual_pages, int num_frames, int tlb_size, ReplacementPolicy policy);
 void vmm_destroy(VMM* vmm);
 int vmm_access(VMM* vmm, int virtual_page);
+void vmm_reset_stats(VMM* vmm);
+double vmm_tlb_hit_rate(const VMM* vmm);
+double vmm_fault_rate(const VMM* vmm);
 
 #endif

@@ -23,6 +23,24 @@ void vmm_destroy(VMM* vmm) {
     free(vmm);
 }
 
+void vmm_reset_stats(VMM* vmm) {
+    vmm->total_accesses = 0;
+    vmm->page_faults = 0;
+    vmm->tlb_hits = 0;
+    vmm->tlb_misses = 0;
+    vmm->evictions = 0;
+}
+
+double vmm_tlb_hit_rate(const VMM* vmm) {
+    if (vmm->total_accesses == 0) return 0.0;
+    return (double)vmm->tlb_hits / (double)vmm->total_accesses;
+}
+
+double vmm_fault_rate(const VMM* vmm) {
+    if (vmm->total_accesses == 0) return 0.0;
+    return (double)vmm->page_faults / (double)vmm->total_accesses;
+}
+
 static int pick_free_frame(VMM* vmm) {
     for (int frame = 0; frame < vmm->num_frames; ++frame) {
         if (vmm->frame_owner[frame] == -1) return frame;
@@ -31,8 +49,12 @@ static int pick_free_frame(VMM* vmm) {
 }
 
 int vmm_access(VMM* vmm, int virtual_page) {
+    vmm->total_accesses++;
+    vmm->logical_clock++;
     PageTableEntry* pte = &vmm->page_table[virtual_page];
     if (pte->valid) return pte->frame;
+
+    vmm->page_faults++;
 
     int frame = pick_free_frame(vmm);
     if (frame == -1) return -1;
