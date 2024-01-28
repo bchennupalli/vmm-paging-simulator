@@ -3,16 +3,17 @@
 #include <stdlib.h>
 
 VMM* vmm_create(int num_virtual_pages, int num_frames, int tlb_size, ReplacementPolicy policy) {
-    (void)tlb_size;
     VMM* vmm = (VMM*)calloc(1, sizeof(VMM));
     if (!vmm) return NULL;
 
     vmm->num_virtual_pages = num_virtual_pages;
     vmm->num_frames = num_frames;
     vmm->policy = policy;
+    vmm->tlb_size = tlb_size;
     vmm->page_table = (PageTableEntry*)calloc((size_t)num_virtual_pages, sizeof(PageTableEntry));
     vmm->frame_owner = (int*)malloc(sizeof(int) * (size_t)num_frames);
     for (int i = 0; i < num_frames; ++i) vmm->frame_owner[i] = -1;
+    vmm->tlb = (TLBEntry*)calloc((size_t)tlb_size, sizeof(TLBEntry));
     return vmm;
 }
 
@@ -20,6 +21,7 @@ void vmm_destroy(VMM* vmm) {
     if (!vmm) return;
     free(vmm->page_table);
     free(vmm->frame_owner);
+    free(vmm->tlb);
     free(vmm);
 }
 
@@ -41,6 +43,33 @@ double vmm_fault_rate(const VMM* vmm) {
     return (double)vmm->page_faults / (double)vmm->total_accesses;
 }
 
+static int tlb_lookup(VMM* vmm, int virtual_page) {
+    for (int i = 0; i < vmm->tlb_size; ++i) {
+        if (vmm->tlb[i].valid && vmm->tlb[i].virtual_page == virtual_page) return i;
+    }
+    return -1;
+}
+
+static void tlb_insert(VMM* vmm, int virtual_page, int frame) {
+    int victim = -1;
+    for (int i = 0; i < vmm->tlb_size; ++i) {
+        if (!vmm->tlb[i].valid) {
+            victim = i;
+            break;
+        }
+    }
+    if (victim == -1) {
+        victim = 0;
+        for (int i = 1; i < vmm->tlb_size; ++i) {
+            if (vmm->tlb[i].last_access < vmm->tlb[victim].last_access) victim = i;
+        }
+    }
+    vmm->tlb[victim].valid = true;
+    vmm->tlb[victim].virtual_page = virtual_page;
+    vmm->tlb[victim].frame = frame;
+    vmm->tlb[victim].last_access = vmm->logical_clock;
+}
+
 static int pick_free_frame(VMM* vmm) {
     for (int frame = 0; frame < vmm->num_frames; ++frame) {
         if (vmm->frame_owner[frame] == -1) return frame;
@@ -51,8 +80,19 @@ static int pick_free_frame(VMM* vmm) {
 int vmm_access(VMM* vmm, int virtual_page) {
     vmm->total_accesses++;
     vmm->logical_clock++;
+    int tlb_index = tlb_lookup(vmm, virtual_page);
+    if (tlb_index != -1) {
+        vmm->tlb_hits++;
+        vmm->tlb[tlb_index].last_access = vmm->logical_clock;
+        return vmm->tlb[tlb_index].frame;
+    }
+    vmm->tlb_misses++;
+
     PageTableEntry* pte = &vmm->page_table[virtual_page];
-    if (pte->valid) return pte->frame;
+    if (pte->valid) {
+        tlb_insert(vmm, virtual_page, pte->frame);
+        return pte->frame;
+    }
 
     vmm->page_faults++;
 
@@ -62,5 +102,6 @@ int vmm_access(VMM* vmm, int virtual_page) {
     vmm->frame_owner[frame] = virtual_page;
     pte->valid = true;
     pte->frame = frame;
+    tlb_insert(vmm, virtual_page, frame);
     return frame;
 }

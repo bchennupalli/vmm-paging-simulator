@@ -17,11 +17,20 @@ typedef struct {
 } PageTableEntry;
 
 typedef struct {
+    bool valid;
+    int virtual_page;
+    int frame;
+    long last_access;
+} TLBEntry;
+
+typedef struct {
     PageTableEntry* page_table;
     int num_virtual_pages;
     int* frame_owner;
     int num_frames;
     ReplacementPolicy policy;
+    TLBEntry* tlb;
+    int tlb_size;
     long logical_clock;
     long total_accesses;
     long page_faults;
