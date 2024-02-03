@@ -70,6 +70,14 @@ static void tlb_insert(VMM* vmm, int virtual_page, int frame) {
     vmm->tlb[victim].last_access = vmm->logical_clock;
 }
 
+static void tlb_invalidate_page(VMM* vmm, int virtual_page) {
+    for (int i = 0; i < vmm->tlb_size; ++i) {
+        if (vmm->tlb[i].valid && vmm->tlb[i].virtual_page == virtual_page) {
+            vmm->tlb[i].valid = false;
+        }
+    }
+}
+
 static int pick_free_frame(VMM* vmm) {
     for (int frame = 0; frame < vmm->num_frames; ++frame) {
         if (vmm->frame_owner[frame] == -1) return frame;
@@ -97,7 +105,13 @@ int vmm_access(VMM* vmm, int virtual_page) {
     vmm->page_faults++;
 
     int frame = pick_free_frame(vmm);
-    if (frame == -1) return -1;
+    if (frame == -1) {
+        frame = 0;
+        int evicted_page = vmm->frame_owner[frame];
+        vmm->page_table[evicted_page].valid = false;
+        tlb_invalidate_page(vmm, evicted_page);
+        vmm->evictions++;
+    }
 
     vmm->frame_owner[frame] = virtual_page;
     pte->valid = true;
