@@ -13,6 +13,7 @@ VMM* vmm_create(int num_virtual_pages, int num_frames, int tlb_size, Replacement
     vmm->page_table = (PageTableEntry*)calloc((size_t)num_virtual_pages, sizeof(PageTableEntry));
     vmm->frame_owner = (int*)malloc(sizeof(int) * (size_t)num_frames);
     for (int i = 0; i < num_frames; ++i) vmm->frame_owner[i] = -1;
+    vmm->fifo_order = (int*)malloc(sizeof(int) * (size_t)num_frames);
     vmm->tlb = (TLBEntry*)calloc((size_t)tlb_size, sizeof(TLBEntry));
     return vmm;
 }
@@ -21,6 +22,7 @@ void vmm_destroy(VMM* vmm) {
     if (!vmm) return;
     free(vmm->page_table);
     free(vmm->frame_owner);
+    free(vmm->fifo_order);
     free(vmm->tlb);
     free(vmm);
 }
@@ -85,6 +87,22 @@ static int pick_free_frame(VMM* vmm) {
     return -1;
 }
 
+static int evict_fifo(VMM* vmm) {
+    int frame = vmm->fifo_order[vmm->fifo_head];
+    vmm->fifo_head = (vmm->fifo_head + 1) % vmm->num_frames;
+    vmm->fifo_count--;
+    return frame;
+}
+
+static void load_page_into_frame(VMM* vmm, int virtual_page, int frame) {
+    vmm->frame_owner[frame] = virtual_page;
+    vmm->page_table[virtual_page].valid = true;
+    vmm->page_table[virtual_page].frame = frame;
+    vmm->page_table[virtual_page].last_access = vmm->logical_clock;
+    vmm->fifo_order[(vmm->fifo_head + vmm->fifo_count) % vmm->num_frames] = frame;
+    vmm->fifo_count++;
+}
+
 int vmm_access(VMM* vmm, int virtual_page) {
     vmm->total_accesses++;
     vmm->logical_clock++;
@@ -106,16 +124,14 @@ int vmm_access(VMM* vmm, int virtual_page) {
 
     int frame = pick_free_frame(vmm);
     if (frame == -1) {
-        frame = 0;
+        frame = evict_fifo(vmm);
         int evicted_page = vmm->frame_owner[frame];
         vmm->page_table[evicted_page].valid = false;
         tlb_invalidate_page(vmm, evicted_page);
         vmm->evictions++;
     }
 
-    vmm->frame_owner[frame] = virtual_page;
-    pte->valid = true;
-    pte->frame = frame;
+    load_page_into_frame(vmm, virtual_page, frame);
     tlb_insert(vmm, virtual_page, frame);
     return frame;
 }

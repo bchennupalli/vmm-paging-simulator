@@ -29,6 +29,9 @@ typedef struct {
     int* frame_owner;
     int num_frames;
     ReplacementPolicy policy;
+    int* fifo_order;
+    int fifo_head;
+    int fifo_count;
     TLBEntry* tlb;
     int tlb_size;
     long logical_clock;
