@@ -94,13 +94,29 @@ static int evict_fifo(VMM* vmm) {
     return frame;
 }
 
+static int evict_lru(VMM* vmm) {
+    int victim_frame = 0;
+    long oldest = -1;
+    for (int frame = 0; frame < vmm->num_frames; ++frame) {
+        int page = vmm->frame_owner[frame];
+        long access = vmm->page_table[page].last_access;
+        if (oldest == -1 || access < oldest) {
+            oldest = access;
+            victim_frame = frame;
+        }
+    }
+    return victim_frame;
+}
+
 static void load_page_into_frame(VMM* vmm, int virtual_page, int frame) {
     vmm->frame_owner[frame] = virtual_page;
     vmm->page_table[virtual_page].valid = true;
     vmm->page_table[virtual_page].frame = frame;
     vmm->page_table[virtual_page].last_access = vmm->logical_clock;
-    vmm->fifo_order[(vmm->fifo_head + vmm->fifo_count) % vmm->num_frames] = frame;
-    vmm->fifo_count++;
+    if (vmm->policy == POLICY_FIFO) {
+        vmm->fifo_order[(vmm->fifo_head + vmm->fifo_count) % vmm->num_frames] = frame;
+        vmm->fifo_count++;
+    }
 }
 
 int vmm_access(VMM* vmm, int virtual_page) {
@@ -110,12 +126,14 @@ int vmm_access(VMM* vmm, int virtual_page) {
     if (tlb_index != -1) {
         vmm->tlb_hits++;
         vmm->tlb[tlb_index].last_access = vmm->logical_clock;
+        vmm->page_table[virtual_page].last_access = vmm->logical_clock;
         return vmm->tlb[tlb_index].frame;
     }
     vmm->tlb_misses++;
 
     PageTableEntry* pte = &vmm->page_table[virtual_page];
     if (pte->valid) {
+        pte->last_access = vmm->logical_clock;
         tlb_insert(vmm, virtual_page, pte->frame);
         return pte->frame;
     }
@@ -124,7 +142,7 @@ int vmm_access(VMM* vmm, int virtual_page) {
 
     int frame = pick_free_frame(vmm);
     if (frame == -1) {
-        frame = evict_fifo(vmm);
+        frame = vmm->policy == POLICY_LRU ? evict_lru(vmm) : evict_fifo(vmm);
         int evicted_page = vmm->frame_owner[frame];
         vmm->page_table[evicted_page].valid = false;
         tlb_invalidate_page(vmm, evicted_page);
