@@ -32,6 +32,7 @@ typedef struct {
     int* fifo_order;
     int fifo_head;
     int fifo_count;
+    int clock_hand;
     TLBEntry* tlb;
     int tlb_size;
     long logical_clock;

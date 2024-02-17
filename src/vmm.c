@@ -108,10 +108,24 @@ static int evict_lru(VMM* vmm) {
     return victim_frame;
 }
 
+static int evict_clock(VMM* vmm) {
+    while (true) {
+        int frame = vmm->clock_hand;
+        int page = vmm->frame_owner[frame];
+        vmm->clock_hand = (vmm->clock_hand + 1) % vmm->num_frames;
+        if (vmm->page_table[page].referenced) {
+            vmm->page_table[page].referenced = false;
+            continue;
+        }
+        return frame;
+    }
+}
+
 static void load_page_into_frame(VMM* vmm, int virtual_page, int frame) {
     vmm->frame_owner[frame] = virtual_page;
     vmm->page_table[virtual_page].valid = true;
     vmm->page_table[virtual_page].frame = frame;
+    vmm->page_table[virtual_page].referenced = true;
     vmm->page_table[virtual_page].last_access = vmm->logical_clock;
     if (vmm->policy == POLICY_FIFO) {
         vmm->fifo_order[(vmm->fifo_head + vmm->fifo_count) % vmm->num_frames] = frame;
@@ -127,6 +141,7 @@ int vmm_access(VMM* vmm, int virtual_page) {
         vmm->tlb_hits++;
         vmm->tlb[tlb_index].last_access = vmm->logical_clock;
         vmm->page_table[virtual_page].last_access = vmm->logical_clock;
+        vmm->page_table[virtual_page].referenced = true;
         return vmm->tlb[tlb_index].frame;
     }
     vmm->tlb_misses++;
@@ -134,6 +149,7 @@ int vmm_access(VMM* vmm, int virtual_page) {
     PageTableEntry* pte = &vmm->page_table[virtual_page];
     if (pte->valid) {
         pte->last_access = vmm->logical_clock;
+        pte->referenced = true;
         tlb_insert(vmm, virtual_page, pte->frame);
         return pte->frame;
     }
@@ -142,7 +158,12 @@ int vmm_access(VMM* vmm, int virtual_page) {
 
     int frame = pick_free_frame(vmm);
     if (frame == -1) {
-        frame = vmm->policy == POLICY_LRU ? evict_lru(vmm) : evict_fifo(vmm);
+        switch (vmm->policy) {
+            case POLICY_LRU: frame = evict_lru(vmm); break;
+            case POLICY_CLOCK: frame = evict_clock(vmm); break;
+            case POLICY_FIFO:
+            default: frame = evict_fifo(vmm); break;
+        }
         int evicted_page = vmm->frame_owner[frame];
         vmm->page_table[evicted_page].valid = false;
         tlb_invalidate_page(vmm, evicted_page);
