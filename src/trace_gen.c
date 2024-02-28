@@ -1,9 +1,14 @@
 #include "trace_gen.h"
 
+#include <stdlib.h>
+
 void generate_trace(int* trace, int length, int num_pages, WorkloadType type, unsigned seed) {
-    (void)type;
-    (void)seed;
+    srand(seed);
     for (int i = 0; i < length; ++i) {
-        trace[i] = i % num_pages;
+        if (type == WORKLOAD_RANDOM) {
+            trace[i] = rand() % num_pages;
+        } else {
+            trace[i] = i % num_pages;
+        }
     }
 }
