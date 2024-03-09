@@ -2,9 +2,15 @@ CC := cc
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Iinclude
 BUILD := build
 
-.PHONY: all clean
+.PHONY: all bench clean
 
-all: $(BUILD)/vmm.o $(BUILD)/trace_gen.o
+all: bench
+
+bench: $(BUILD)/bench
+	./$(BUILD)/bench
+
+$(BUILD)/bench: src/main.c src/vmm.c src/trace_gen.c include/vmm.h include/trace_gen.h | $(BUILD)
+	$(CC) $(CFLAGS) src/main.c src/vmm.c src/trace_gen.c -o $@
 
 $(BUILD)/vmm.o: src/vmm.c include/vmm.h | $(BUILD)
 	$(CC) $(CFLAGS) -c src/vmm.c -o $@
